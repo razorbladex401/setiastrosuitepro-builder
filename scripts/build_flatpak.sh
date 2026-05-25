@@ -133,15 +133,20 @@ if [[ -z "$RELEASES_XML" ]]; then
     </release>"
 fi
 
-# Generate metainfo.xml with releases
-# Use a temporary file to avoid sed delimiter issues with multiline XML content
-RELEASES_TEMP_FILE="${WORK_DIR}/.releases-temp.xml"
-printf '%s\n' "$RELEASES_XML" > "$RELEASES_TEMP_FILE"
-sed "/^[[:space:]]*@RELEASES_XML@/{
-  r $RELEASES_TEMP_FILE
-  d
-}" "$METAINFO_TEMPLATE" > "$METAINFO_FILE"
-rm -f "$RELEASES_TEMP_FILE"
+# Generate metainfo.xml with releases using Python to handle multiline content
+python3 << 'PYTHON_EOF'
+import re
+import sys
+
+with open(r"$METAINFO_TEMPLATE", "r") as f:
+    template = f.read()
+
+releases_xml = r"""$RELEASES_XML"""
+content = template.replace("@RELEASES_XML@", releases_xml)
+
+with open(r"$METAINFO_FILE", "w") as f:
+    f.write(content)
+PYTHON_EOF
 
 sed \
   -e "s|@SOURCE_ARCHIVE_PATH@|${SOURCE_ARCHIVE}|g" \
