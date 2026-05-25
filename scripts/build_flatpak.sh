@@ -134,17 +134,16 @@ if [[ -z "$RELEASES_XML" ]]; then
 fi
 
 # Generate metainfo.xml with releases using Python to handle multiline content
-python3 << 'PYTHON_EOF'
-import re
-import sys
+METAINFO_TEMPLATE="$METAINFO_TEMPLATE" METAINFO_FILE="$METAINFO_FILE" RELEASES_XML="$RELEASES_XML" python3 << 'PYTHON_EOF'
+import os
 
-with open(r"$METAINFO_TEMPLATE", "r") as f:
+with open(os.environ['METAINFO_TEMPLATE'], "r") as f:
     template = f.read()
 
-releases_xml = r"""$RELEASES_XML"""
+releases_xml = os.environ['RELEASES_XML']
 content = template.replace("@RELEASES_XML@", releases_xml)
 
-with open(r"$METAINFO_FILE", "w") as f:
+with open(os.environ['METAINFO_FILE'], "w") as f:
     f.write(content)
 PYTHON_EOF
 
