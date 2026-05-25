@@ -134,7 +134,14 @@ if [[ -z "$RELEASES_XML" ]]; then
 fi
 
 # Generate metainfo.xml with releases
-sed -e "s|@RELEASES_XML@|${RELEASES_XML}|g" "$METAINFO_TEMPLATE" > "$METAINFO_FILE"
+# Use a temporary file to avoid sed delimiter issues with multiline XML content
+RELEASES_TEMP_FILE="${WORK_DIR}/.releases-temp.xml"
+printf '%s\n' "$RELEASES_XML" > "$RELEASES_TEMP_FILE"
+sed "/^[[:space:]]*@RELEASES_XML@/{
+  r $RELEASES_TEMP_FILE
+  d
+}" "$METAINFO_TEMPLATE" > "$METAINFO_FILE"
+rm -f "$RELEASES_TEMP_FILE"
 
 sed \
   -e "s|@SOURCE_ARCHIVE_PATH@|${SOURCE_ARCHIVE}|g" \
