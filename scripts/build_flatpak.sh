@@ -99,10 +99,48 @@ SOURCE_ARCHIVE="${WORK_DIR}/setiastrosuitepro-${VERSION}.tar.gz"
   --ref "$REF" \
   --out "$SOURCE_ARCHIVE"
 
+METAINFO_TEMPLATE="${ROOT_DIR}/packaging/com.setiastro.SetiAstroSuitePro.metainfo.xml.in"
+METAINFO_FILE="${WORK_DIR}/com.setiastro.SetiAstroSuitePro.metainfo.xml"
+
+# Generate AppData metainfo with release information from upstream.
+RELEASES_XML=""
+if command -v jq >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+  echo "[Build] Fetching upstream releases for changelog..."
+  RELEASES_JSON="$(curl --fail --silent --show-error 'https://api.github.com/repos/setiastro/setiastrosuitepro/releases?per_page=10' 2>/dev/null || echo '[]')"
+  
+  if [[ "${RELEASES_JSON}" != "[]" ]]; then
+    while IFS= read -r release_line; do
+      TAG=$(echo "$release_line" | jq -r '.tag_name')
+      DATE=$(echo "$release_line" | jq -r '.published_at // .created_at' | cut -d'T' -f1)
+      BODY=$(echo "$release_line" | jq -r '.body // ""' | head -n 5 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+      
+      if [[ -n "$TAG" && -n "$DATE" ]]; then
+        RELEASES_XML+="    <release version=\"${TAG#V}\" date=\"${DATE}\">"
+        if [[ -n "$BODY" && "$BODY" != "null" ]]; then
+          RELEASES_XML+="
+      <description><p>$(echo "$BODY" | tr '\n' ' ')</p></description>"
+        fi
+        RELEASES_XML+="
+    </release>"
+      fi
+    done < <(echo "$RELEASES_JSON" | jq -c '.[]')
+  fi
+fi
+
+if [[ -z "$RELEASES_XML" ]]; then
+  RELEASES_XML="    <release version=\"${VERSION}\" date=\"$(date -u +%Y-%m-%d)\">
+      <description><p>Build of Seti Astro Suite Pro version ${VERSION}</p></description>
+    </release>"
+fi
+
+# Generate metainfo.xml with releases
+sed -e "s|@RELEASES_XML@|${RELEASES_XML}|g" "$METAINFO_TEMPLATE" > "$METAINFO_FILE"
+
 sed \
   -e "s|@SOURCE_ARCHIVE_PATH@|${SOURCE_ARCHIVE}|g" \
   -e "s|@DESKTOP_PATH@|${DESKTOP_FILE}|g" \
   -e "s|@LAUNCHER_PATH@|${LAUNCHER_FILE}|g" \
+  -e "s|@METAINFO_PATH@|${METAINFO_FILE}|g" \
   "$MANIFEST_TEMPLATE" > "$MANIFEST_FILE"
 
 # In CI and other unprivileged environments, system Flatpak operations are not allowed.

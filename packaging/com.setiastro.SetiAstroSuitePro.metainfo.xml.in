@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.setiastro.SetiAstroSuitePro</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Seti Astro Suite Pro</name>
+  <summary>Advanced astronomical observation and analysis software</summary>
+  <description>
+    <p>Seti Astro Suite Pro is a comprehensive suite of tools for amateur and professional astronomers. It provides advanced image processing, astrometry, photometry, and spectroscopy capabilities for astronomical observation and analysis.</p>
+  </description>
+  <url type="homepage">https://github.com/setiastro/setiastrosuitepro</url>
+  <url type="bugtracker">https://github.com/setiastro/setiastrosuitepro/issues</url>
+  <url type="help">https://github.com/setiastro/setiastrosuitepro/wiki</url>
+  <launchable type="desktop-id">com.setiastro.SetiAstroSuitePro.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://raw.githubusercontent.com/setiastro/setiastrosuitepro/main/src/setiastro/images/setiastro-icon.svg</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+  <releases>
+    @RELEASES_XML@
+  </releases>
+</component>
