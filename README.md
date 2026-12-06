@@ -1,6 +1,6 @@
 # setiastrosuitepro-builder
 
-Unofficial repository to build Flatpak bundles for [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro). I liked the tool and wanted to make it easy for myself to install on Fedora 43. Originally was going to create an RPM build process but that comes with it's own dependencies and issues so I settled with a flatpak. Flatpaks are isolated sandboxes which means the host os needs very little to get them running.
+Unofficial repository to build Flatpak bundles for [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro). I liked the tool and wanted to make it easy for myself to install on Fedora 45. Originally was going to create an RPM build process but that comes with it's own dependencies and issues so I settled with a flatpak. Flatpaks are isolated sandboxes which means the host os needs very little to get them running.
 
 ## What this does
 
@@ -16,41 +16,41 @@ Unofficial repository to build Flatpak bundles for [Seti Astro Suite Pro](https:
 
 ### System Libraries (Flatpak Modules)
 
-- **krb5 (Kerberos 5) 1.21.3** — Authentication library, built from source and included in the Flatpak
+- **krb5 (Kerberos 5) 1.22.3** — Authentication library, built from source and included in the Flatpak
 
 ### Flatpak Runtime & Base
 
-- **org.freedesktop.Platform 24.08** — Core OS libraries bundled in Flatpak
-- **org.freedesktop.Sdk 24.08** — Development tools for building
-- **Python 3.12** — Application runtime environment
+- **org.freedesktop.Platform 26.08** — Core OS libraries bundled in Flatpak
+- **org.freedesktop.Sdk 26.08** — Development tools for building
+- **Python 3.14** — Application runtime environment (provided by the runtime; upstream supports 3.10–3.14)
 
 ### Python Packages (Bundled in Flatpak venv)
 
 The Flatpak includes 100+ Python packages installed via pip into `/app/venv`:
 
 **Core Scientific/Numeric:** 
-- numpy 2.2.6, scipy 1.16.3, matplotlib 3.10.8, plotly 6.5.0, pandas 2.3.3, dask 2025.12.0, dask-image 2025.11.0
+- numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, plotly 7.2.0, pandas 2.3.3, dask 2026.11.0, dask-image 2026.5.0
 
 **Astronomy:** 
-- astropy 7.2.0, astroquery 0.4.11, photutils 2.3.0, sep 1.4.1, astroalign 2.6.2, reproject 0.19.0, skyfield 1.53, jplephem 2.23, GaiaXPy 2.1.4, lightkurve 2.5.1
+- astropy 8.0.3, astroquery 0.4.12, photutils 3.1.1, sep 1.4.1, reproject 0.21.0, skyfield 1.55, jplephem 2.24, GaiaXPy 2.2.0, lightkurve 2.6.0
 
 **Machine Learning/Neural Networks:** 
-- onnx 1.20.0, onnxruntime-gpu 1.23.2 (Linux), numba 0.63.1, autograd 1.8.0
+- onnx 1.23.2, onnxruntime-gpu 1.32.0 (Linux), numba 0.68.1, autograd 1.9.1
 
 **Image Processing:** 
-- opencv-python-headless 4.12.0.88, Pillow 12.0.0, rawpy 0.25.1, xisf 0.9.5, imagecodecs 2025.11.11, imageio 2.37.2, tifffile 2025.12.12, exifread 3.5.1
+- opencv-python-headless 5.1.0.95, Pillow 13.0.0, rawpy 0.28.0, xisf 1.0.1, imagecodecs 2026.11.11, imageio 2.38.2, tifffile 2026.11.26, exifread 3.5.1
 
 **GUI:** 
-- PyQt6 6.10.1, pyqtgraph 0.14.0
+- PyQt6 6.12.1, pyqtgraph 0.14.0
 
 **Networking:** 
-- requests 2.32.5, aiohttp 3.13.2, aiobotocore 2.26.0
+- requests 2.34.2, aiohttp 3.14.5, aiobotocore 3.10.0
 
 **Compression:** 
-- lz4 4.4.5, zstandard
+- lz4 4.4.5, zstandard 0.26.0
 
 **Utilities:** 
-- psutil 7.1.3, py-cpuinfo 9.0.0, pytz 2025.2, tzlocal 5.3.1, cloudpickle 3.1.2, fsspec 2025.12.0, and transitive dependencies
+- psutil 7.2.2, py-cpuinfo 9.0.0, pytz 2026.6, tzlocal 5.4.5, cloudpickle 3.1.3, fsspec 2026.9.0, and transitive dependencies
 
 ## Prerequisites (Linux)
 

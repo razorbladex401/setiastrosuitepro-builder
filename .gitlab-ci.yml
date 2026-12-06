@@ -10,7 +10,7 @@ variables:
 
 build_flatpak:
   stage: build
-  image: fedora:43
+  image: fedora:45
   timeout: 120 minutes
   script:
     - echo "BUILD_STATUS=started" > build.env
