@@ -110,9 +110,9 @@ if command -v jq >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
   
   if [[ "${RELEASES_JSON}" != "[]" ]]; then
     while IFS= read -r release_line; do
-      TAG=$(echo "$release_line" | jq -r '.tag_name')
-      DATE=$(echo "$release_line" | jq -r '.published_at // .created_at' | cut -d'T' -f1)
-      BODY=$(echo "$release_line" | jq -r '.body // ""' | head -n 5 | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+      TAG=$(printf '%s' "$release_line" | jq -r '.tag_name')
+      DATE=$(printf '%s' "$release_line" | jq -r '.published_at // .created_at' | cut -d'T' -f1)
+      BODY=$(printf '%s' "$release_line" | jq -r '.body // "" | split("\n")[:5] | join("\n")' | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
       
       if [[ -n "$TAG" && -n "$DATE" ]]; then
         RELEASES_XML+="    <release version=\"${TAG#V}\" date=\"${DATE}\">"
