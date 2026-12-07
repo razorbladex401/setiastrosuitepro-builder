@@ -409,8 +409,10 @@ jobs:
               --sign /tmp/gpg-probe.txt
           fi
 
-          # Sign the repository metadata
+          # Sign the repository metadata. Static deltas let clients fetch a few large
+          # files instead of ~50k objects, which avoids GitHub Pages 429 rate limits.
           flatpak build-update-repo \
+            --generate-static-deltas \
             --gpg-sign="${KEY_ID}" \
             --gpg-homedir="${HOME}/.gnupg" \
             --ostree-verbose \
