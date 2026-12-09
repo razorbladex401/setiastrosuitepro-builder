@@ -264,6 +264,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Download built RPMs
         uses: actions/download-artifact@v8
@@ -344,12 +346,12 @@ jobs:
           (cd out && sha256sum rpm/*.rpm deb/*.deb | sed 's|  [a-z]*/|  |' > SHA256SUMS)
 
           RELEASE_NAME="Seti Astro Suite Pro ${PKG_VERSION}-${RELEASE_NUMBER}"
-          RELEASE_NOTES="Automated build ${PKG_VERSION}-${RELEASE_NUMBER}: RPMs for Fedora 44 and 45 and DEBs for Ubuntu 24.04 and 26.04 (x86_64). See the README for install instructions."
+          ./scripts/generate_release_notes.sh --version "${PKG_VERSION}" --tag "${RELEASE_TAG}" --out out/RELEASE_NOTES.md
 
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release edit "${RELEASE_TAG}" --title "${RELEASE_NAME}" --notes "${RELEASE_NOTES}"
+            gh release edit "${RELEASE_TAG}" --title "${RELEASE_NAME}" --notes-file out/RELEASE_NOTES.md
           else
-            gh release create "${RELEASE_TAG}" --title "${RELEASE_NAME}" --notes "${RELEASE_NOTES}"
+            gh release create "${RELEASE_TAG}" --title "${RELEASE_NAME}" --notes-file out/RELEASE_NOTES.md
           fi
 
           # Remove assets from earlier builds of the same version so stale release numbers don't pile up.
