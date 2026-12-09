@@ -311,8 +311,9 @@ jobs:
             echo "passphrase-file ${PASS_FILE}"
           } > "${GNUPGHOME}/gpg.conf"
 
-          rpmsign --addsign --define "_gpg_name ${KEY_ID}" out/rpm/*.rpm
-          rm -f "${PASS_FILE}"
+          rpmsign --addsign --define "__gpg $(command -v gpg)" --define "_gpg_name ${KEY_ID}" out/rpm/*.rpm
+          # gpg.conf references the passphrase file, so remove both before any further gpg call.
+          rm -f "${PASS_FILE}" "${GNUPGHOME}/gpg.conf"
 
           # Verify against the exported public key and compare with the published one.
           gpg --export --armor "${KEY_ID}" > /tmp/signing-key.asc
