@@ -2,102 +2,43 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TOPDIR="${ROOT_DIR}/rpmbuild"
-SOURCES_DIR="${TOPDIR}/SOURCES"
-SPECS_DIR="${TOPDIR}/SPECS"
-RPMS_DIR="${TOPDIR}/RPMS"
-SRPMS_DIR="${TOPDIR}/SRPMS"
-OUT_DIR="${ROOT_DIR}/out"
+TOPDIR="${ROOT_DIR}/work/rpm"
+OUT_DIR="${ROOT_DIR}/out/rpm"
+APP_ID="com.setiastro.SetiAstroSuitePro"
 
 usage() {
   cat <<'EOF'
 Usage: build_rpm.sh [--version VERSION] [--ref REF] [--release RELEASE]
-                    [--python-bin PYTHON_BIN]
-                    [--python-package PYTHON_PACKAGE]
-                    [--python-devel-package PYTHON_DEVEL_PACKAGE]
-                    [--python-pip-package PYTHON_PIP_PACKAGE]
+                    [--python-version PYTHON_VERSION]
 
-Builds source and binary RPMs for Seti Astro Suite Pro.
+Builds source and binary RPMs for Seti Astro Suite Pro into out/rpm/.
 
 Options:
-  --version   Package version (default: from upstream pyproject at --ref)
-  --ref       Upstream git ref (default: main)
-  --release   RPM release string without dist tag (default: 1)
-  --python-bin            Python executable used to create the venv (default: python3)
-  --python-package        Runtime/build RPM package for that Python (default: derived from --python-bin)
-  --python-devel-package  Development RPM package for that Python (default: <python-package>-devel)
-  --python-pip-package    pip RPM package for that Python (default: <python-package>-pip)
+  --version         Package version (default: from upstream pyproject at --ref)
+  --ref             Upstream git ref (default: main)
+  --release         RPM release string without dist tag (default: 1)
+  --python-version  Python minor version for the bundled venv, e.g. 3.14.
+                    Must be supported by upstream (3.10-3.14) and installed as
+                    pythonX.Y (default: 3.14)
 EOF
 }
 
 VERSION=""
 REF="main"
 RELEASE="1"
-PYTHON_BIN="python3"
-PYTHON_PACKAGE=""
-PYTHON_DEVEL_PACKAGE=""
-PYTHON_PIP_PACKAGE=""
+PYTHON_VERSION="3.14"
+MAINTAINER="${RPM_MAINTAINER:-razorbladex401 <razorbladex401@users.noreply.github.com>}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --version)
-      VERSION="$2"
-      shift 2
-      ;;
-    --ref)
-      REF="$2"
-      shift 2
-      ;;
-    --release)
-      RELEASE="$2"
-      shift 2
-      ;;
-    --python-bin)
-      PYTHON_BIN="$2"
-      shift 2
-      ;;
-    --python-package)
-      PYTHON_PACKAGE="$2"
-      shift 2
-      ;;
-    --python-devel-package)
-      PYTHON_DEVEL_PACKAGE="$2"
-      shift 2
-      ;;
-    --python-pip-package)
-      PYTHON_PIP_PACKAGE="$2"
-      shift 2
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      usage >&2
-      exit 2
-      ;;
+    --version) VERSION="$2"; shift 2 ;;
+    --ref) REF="$2"; shift 2 ;;
+    --release) RELEASE="$2"; shift 2 ;;
+    --python-version) PYTHON_VERSION="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
-
-if [[ -z "$PYTHON_PACKAGE" ]]; then
-  PYTHON_PACKAGE="$PYTHON_BIN"
-fi
-
-if [[ -z "$PYTHON_DEVEL_PACKAGE" ]]; then
-  PYTHON_DEVEL_PACKAGE="${PYTHON_PACKAGE}-devel"
-fi
-
-if [[ -z "$PYTHON_PIP_PACKAGE" ]]; then
-  case "$PYTHON_PACKAGE" in
-    python3|python3.*)
-      PYTHON_PIP_PACKAGE="python3-pip"
-      ;;
-    *)
-      PYTHON_PIP_PACKAGE="${PYTHON_PACKAGE}-pip"
-      ;;
-  esac
-fi
 
 need_cmd() {
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -111,9 +52,10 @@ need_cmd rpmbuild
 need_cmd sed
 need_cmd grep
 need_cmd tar
-need_cmd "$PYTHON_BIN"
+need_cmd "python${PYTHON_VERSION}"
 
-mkdir -p "$SOURCES_DIR" "$SPECS_DIR" "$RPMS_DIR" "$SRPMS_DIR" "$OUT_DIR"
+rm -rf "$TOPDIR" "$OUT_DIR"
+mkdir -p "${TOPDIR}"/{SOURCES,SPECS,BUILD,RPMS,SRPMS} "$OUT_DIR"
 
 if [[ -z "$VERSION" ]]; then
   TMP_CLONE="$(mktemp -d)"
@@ -131,32 +73,28 @@ if [[ -z "$VERSION" ]]; then
   fi
 fi
 
-SOURCE_ARCHIVE="setiastrosuitepro-${VERSION}.tar.gz"
 "${ROOT_DIR}/scripts/fetch_upstream_source.sh" \
   --version "$VERSION" \
   --ref "$REF" \
-  --out "${SOURCES_DIR}/${SOURCE_ARCHIVE}"
+  --out "${TOPDIR}/SOURCES/setiastrosuitepro-${VERSION}.tar.gz"
 
-cp "${ROOT_DIR}/packaging/setiastrosuitepro.desktop" "${SOURCES_DIR}/"
-cp "${ROOT_DIR}/packaging/setiastrosuitepro-launcher.sh" "${SOURCES_DIR}/"
+cp "${ROOT_DIR}/packaging/${APP_ID}.desktop" "${TOPDIR}/SOURCES/"
+cp "${ROOT_DIR}/packaging/setiastrosuitepro-launcher.sh" "${TOPDIR}/SOURCES/"
+"${ROOT_DIR}/scripts/generate_metainfo.sh" \
+  --version "$VERSION" \
+  --out "${TOPDIR}/SOURCES/${APP_ID}.metainfo.xml"
 
-SPEC_TEMPLATE="${ROOT_DIR}/packaging/setiastrosuitepro.spec.in"
-SPEC_FILE="${SPECS_DIR}/setiastrosuitepro.spec"
-
+SPEC_FILE="${TOPDIR}/SPECS/setiastrosuitepro.spec"
 sed \
-  -e "s/@VERSION@/${VERSION}/g" \
-  -e "s/@RELEASE@/${RELEASE}/g" \
-  -e "s/@PYTHON_BIN@/${PYTHON_BIN}/g" \
-  -e "s/@PYTHON_PACKAGE@/${PYTHON_PACKAGE}/g" \
-  -e "s/@PYTHON_DEVEL_PACKAGE@/${PYTHON_DEVEL_PACKAGE}/g" \
-  -e "s/@PYTHON_PIP_PACKAGE@/${PYTHON_PIP_PACKAGE}/g" \
-  "$SPEC_TEMPLATE" > "$SPEC_FILE"
+  -e "s|@VERSION@|${VERSION}|g" \
+  -e "s|@RELEASE@|${RELEASE}|g" \
+  -e "s|@PYTHON_VERSION@|${PYTHON_VERSION}|g" \
+  -e "s|@CHANGELOG_DATE@|$(LC_ALL=C date -u '+%a %b %d %Y')|g" \
+  -e "s|@MAINTAINER@|${MAINTAINER}|g" \
+  "${ROOT_DIR}/packaging/setiastrosuitepro.spec.in" > "$SPEC_FILE"
 
-rpmbuild -ba \
-  --define "_topdir ${TOPDIR}" \
-  "$SPEC_FILE"
+rpmbuild -ba --define "_topdir ${TOPDIR}" "$SPEC_FILE"
 
-cp -a "${RPMS_DIR}" "${OUT_DIR}/"
-cp -a "${SRPMS_DIR}" "${OUT_DIR}/"
+find "${TOPDIR}/RPMS" "${TOPDIR}/SRPMS" -type f -name '*.rpm' -exec cp -v {} "$OUT_DIR/" \;
 
 echo "Build complete. RPMs copied to ${OUT_DIR}/"

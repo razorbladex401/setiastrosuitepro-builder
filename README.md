@@ -1,266 +1,172 @@
 # setiastrosuitepro-builder
 
-Unofficial repository to build Flatpak bundles for [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro). I liked the tool and wanted to make it easy for myself to install on Fedora 45. Originally was going to create an RPM build process but that comes with it's own dependencies and issues so I settled with a flatpak. Flatpaks are isolated sandboxes which means the host os needs very little to get them running.
+Unofficial repository to build RPM and DEB packages for [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro). I liked the tool and wanted to make it easy to install on Fedora and Ubuntu.
+
+> **The Flatpak is retired.** This project used to publish a Flatpak; it now ships RPMs (Fedora) and DEBs (Ubuntu). See [Migrating from the Flatpak](#migrating-from-the-flatpak).
+
+## Supported platforms
+
+| Distribution | Status |
+|---|---|
+| Fedora 45 (x86_64) | Supported (RPM) |
+| Fedora 44 (x86_64) | Supported (RPM) |
+| Ubuntu 26.04 (x86_64) | Supported (DEB) |
+| Ubuntu 24.04 (x86_64) | Supported (DEB) |
+| Other Debian-based distros | Not built; the DEB for the matching Ubuntu release may work |
 
 ## What this does
 
 - Clones upstream source at a selected ref
-- Produces a deterministic source tarball for Flatpak builds
-- Generates a Flatpak manifest from a template
-- Builds a Flatpak bundle via `flatpak-builder`
-- Installs the application in `/app/venv` inside the Flatpak sandbox
+- Builds an RPM (Fedora) or DEB (Ubuntu) that installs the app and all of its Python dependencies (installed with `pip`) into a private virtual environment at `/opt/setiastrosuitepro/venv`
 - Installs a launcher command: `setiastrosuitepro`
-- Installs a desktop entry and icon
+- Installs a desktop entry, icon, and AppStream metainfo (with upstream release notes)
+- Patches the upstream acceleration runtime so its user-scoped venv is created with `--copies` instead of symlinking back to the system Python
 
-## Flatpak Contents & Dependencies
-
-### System Libraries (Flatpak Modules)
-
-- **krb5 (Kerberos 5) 1.22.3** — Authentication library, built from source and included in the Flatpak
-
-### Flatpak Runtime & Base
-
-- **org.freedesktop.Platform 26.08** — Core OS libraries bundled in Flatpak
-- **org.freedesktop.Sdk 26.08** — Development tools for building
-- **Python 3.14** — Application runtime environment (provided by the runtime; upstream supports 3.10–3.14)
-
-### Python Packages (Bundled in Flatpak venv)
-
-The Flatpak includes 100+ Python packages installed via pip into `/app/venv`:
-
-**Core Scientific/Numeric:** 
-- numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, plotly 7.2.0, pandas 2.3.3, dask 2026.11.0, dask-image 2026.5.0
-
-**Astronomy:** 
-- astropy 8.0.3, astroquery 0.4.12, photutils 3.1.1, sep 1.4.1, reproject 0.21.0, skyfield 1.55, jplephem 2.24, GaiaXPy 2.2.0, lightkurve 2.6.0
-
-**Machine Learning/Neural Networks:** 
-- onnx 1.23.2, onnxruntime-gpu 1.32.0 (Linux), numba 0.68.1, autograd 1.9.1
-
-**Image Processing:** 
-- opencv-python-headless 5.1.0.95, Pillow 13.0.0, rawpy 0.28.0, xisf 1.0.1, imagecodecs 2026.11.11, imageio 2.38.2, tifffile 2026.11.26, exifread 3.5.1
-
-**GUI:** 
-- PyQt6 6.12.1, pyqtgraph 0.14.0
-
-**Networking:** 
-- requests 2.34.2, aiohttp 3.14.5, aiobotocore 3.10.0
-
-**Compression:** 
-- lz4 4.4.5, zstandard 0.26.0
-
-**Utilities:** 
-- psutil 7.2.2, py-cpuinfo 9.0.0, pytz 2026.6, tzlocal 5.4.5, cloudpickle 3.1.3, fsspec 2026.9.0, and transitive dependencies
-
-## Prerequisites (Linux)
-
-The build script checks for the following commands at startup and will exit with
-an error if any are missing:
-
-| Package | Provides | Purpose |
-|---|---|---|
-| `flatpak` | `flatpak` | Install SDK/runtime, create bundle |
-| `flatpak-builder` | `flatpak-builder` | Build the Flatpak sandbox |
-| `git` | `git` | Clone upstream source |
-| `sed` | `sed` | Template substitution in manifest |
-| `grep` | `grep` | Version extraction from pyproject.toml |
-| `curl` | `curl` | Fetch upstream `updates.json` at build time |
-| `jq` | `jq` | Parse JSON from `updates.json` |
-
-Install all at once on Fedora and other RPM-based distros:
-
-```bash
-sudo dnf install -y \
-  flatpak \
-  flatpak-builder \
-  git \
-  sed \
-  grep \
-  curl \
-  jq
-```
-
-Install all at once on Debian/Ubuntu:
-
-```bash
-sudo apt update
-sudo apt install -y \
-  flatpak \
-  flatpak-builder \
-  git \
-  sed \
-  grep \
-  curl \
-  jq
-```
-
-
-## Build
-
-From this wrapper repo root:
-
-```bash
-chmod +x scripts/*.sh packaging/setiastrosuitepro-flatpak-launcher.sh
-./scripts/build_flatpak.sh --ref main
-```
-
-Optional explicit version/release:
-
-Versions can be found at the official Set Astro Suite Pro repo.
-
-```bash
-./scripts/build_flatpak.sh \
-  --ref v1.15.3.post2 \
-  --version 1.15.3.post2 \
-  --release 1 \
-  --branch stable
-```
-
-Artifacts are copied to:
-
-- `out/flatpak/`
+The package depends on the system Python and on the Qt runtime libraries the PyQt6 wheels expect. The Fedora RPMs use `python3.14` rather than the system default `python3`, because Fedora 45 defaults to Python 3.15, which upstream does not support yet (upstream supports 3.10–3.14). The Ubuntu DEBs use each release's default Python: 3.12 on 24.04 and 3.14 on 26.04.
 
 ## Install
 
-### Flatpak Repository (Recommended)
+Packages are attached to the [Releases page](https://github.com/razorbladex401/setiastrosuitepro-builder/releases) (releases tagged `pkg-v<version>`). The commands below pick the newest release automatically; `jq` and `curl` are required.
 
-Add the Razorbladex401 Flatpak remote and install:
-
-```bash
-flatpak remote-add --if-not-exists razorbladex401 \
-  https://razorbladex401.github.io/setiastrosuitepro-builder/razorbladex401.flatpakrepo
-
-flatpak install razorbladex401 com.setiastro.SetiAstroSuitePro
-```
-
-The remote is GPG-signed for security. Updates are automatically available via `flatpak update`.
-
-If you want to import or refresh the repository public key manually:
+### Fedora (RPM)
 
 ```bash
-curl -fsSL https://razorbladex401.github.io/setiastrosuitepro-builder/public.gpg -o /tmp/razorbladex401-public.gpg
-flatpak remote-modify --gpg-import=/tmp/razorbladex401-public.gpg razorbladex401
+URL="$(curl -fsSL https://api.github.com/repos/razorbladex401/setiastrosuitepro-builder/releases \
+  | jq -r --arg d "fc$(rpm -E %fedora)" '[.[] | select(.tag_name | startswith("pkg-v"))][0].assets[].browser_download_url | select(contains($d + ".x86_64.rpm"))')"
+sudo dnf install "$URL"
 ```
 
+### Ubuntu (DEB)
 
-## Notes
+```bash
+URL="$(curl -fsSL https://api.github.com/repos/razorbladex401/setiastrosuitepro-builder/releases \
+  | jq -r --arg d "ubuntu$(. /etc/os-release && echo "$VERSION_ID")" '[.[] | select(.tag_name | startswith("pkg-v"))][0].assets[].browser_download_url | select(contains($d + "_amd64.deb"))')"
+curl -fL -o /tmp/setiastrosuitepro.deb "$URL"
+sudo apt install /tmp/setiastrosuitepro.deb
+```
 
-- `flatpak-builder` downloads the Flatpak SDK/runtime from Flathub on first use.
-- The app itself runs inside `/app/venv`, and the Flatpak manifest patches the
-  upstream acceleration runtime so its user-scoped venv is created with
-  `--copies` instead of symlinking back to the host Python.
-- Linux upstream currently selects `onnxruntime-gpu`; usable GPU acceleration in
-  Flatpak still depends on host driver integration and Flatpak runtime support.
-- The Flatpak manifest fetches `updates.json` at build time and patches the installed
-  `APP_VERSION` string to match the upstream version, keeping the packaged app's
-  version report synchronized with what CI built.
-- The launcher script sets persistent storage paths for downloaded models and caches:
-  - `XDG_DATA_HOME`, `XDG_CACHE_HOME` → user writable app data/cache directories
-  - `HF_HOME`, `TRANSFORMERS_CACHE`, `TORCH_HOME`, `NUMBA_CACHE_DIR` → model caches
-  - This avoids "No space left on device" errors when the app downloads ML models
-    at runtime within the sandbox.
+Releases only: there is no dnf or apt repository, so there are no automatic updates. To update, run the same commands again; the package manager upgrades to the newer build. The scheduled build publishes a new release when upstream publishes a new version.
 
-## Pipeline behavior
+The packages are about 750 MB and install to about 2 GB, because they bundle all Python dependencies (including `onnxruntime-gpu`).
 
-Build pipelines are triggered by source code, configuration, and tag changes but
-**skip automatically** when only documentation (`.md`) or license files are updated.
-This keeps CI resources focused on actual build changes.
+### Verifying downloads
 
-Push and pull request workflows also skip on documentation-only updates.
+Each release has a `SHA256SUMS` file (`sha256sum -c --ignore-missing SHA256SUMS`). RPMs are also GPG-signed; to verify them:
 
-## GitLab CI/CD
+```bash
+sudo rpm --import https://raw.githubusercontent.com/razorbladex401/setiastrosuitepro-builder/main/public.gpg
+rpm --checksig setiastrosuitepro-*.rpm
+```
 
-This repository includes a pipeline in `.gitlab-ci.yml` with two stages:
+DEBs are not signed; verify them with `SHA256SUMS`.
 
-- `build_flatpak`: builds a Flatpak bundle, stores it as an artifact, and (for tags)
-  uploads it to the GitLab Generic Package Registry.
-- `release_flatpak`: creates a GitLab Release for the tag and attaches a link to the
-  uploaded Flatpak bundle.
+### Migrating from the Flatpak
 
-### Scheduled build behavior
+```bash
+flatpak uninstall com.setiastro.SetiAstroSuitePro
+flatpak remote-delete razorbladex401
+flatpak uninstall --unused
+```
 
-- Pipelines started by `schedule` do a release check before building.
-- CI queries upstream `updates.json` from `setiastro/setiastrosuitepro`.
-- CI also queries the most recently published package version in this project's
-  Generic Package Registry (`$PACKAGE_NAME`).
-- If versions match, the scheduled pipeline exits early with `BUILD_STATUS=skipped`.
-- If upstream is newer (or no package has been published yet), CI builds from
-  upstream `main` with the advertised upstream version.
-- **Tag-triggered pipelines bypass version checks** and always build, regardless of
-  whether the version has been previously built.
+The existing Flatpak repository on GitHub Pages and the `flatpak-v*` releases are frozen and will not be updated. User settings from the Flatpak live in `~/.var/app/com.setiastro.SetiAstroSuitePro` and are not migrated automatically.
 
-Pipelines started by `web`, `push`, merge requests, or tags still run a build
-whenever triggered.
+## Building locally
+
+The build needs internet access (pip, GitHub). `gcc` is needed because some Python dependencies (for example `sep`) have no wheel for new Python versions and are compiled during the build. Packages must be built on (or in a container of) the target distribution, since the bundled venv is tied to that distribution's Python.
+
+### RPM (Fedora)
+
+```bash
+sudo dnf install rpm-build git sed tar gzip jq curl which gcc \
+  python3.14 python3.14-devel desktop-file-utils libappstream-glib
+./scripts/build_rpm.sh
+```
+
+Options:
+
+- `--version VERSION`: package version (default: read from upstream `pyproject.toml` at `--ref`)
+- `--ref REF`: upstream git ref (default: `main`)
+- `--release RELEASE`: RPM release string without the dist tag (default: `1`)
+- `--python-version X.Y`: Python used for the bundled venv (default: `3.14`)
+
+Output goes to `out/rpm/` (binary and source RPMs). Scratch files are under `work/rpm/`.
+
+### DEB (Ubuntu)
+
+```bash
+sudo apt install ca-certificates git curl jq sed tar python3 python3-venv python3-dev \
+  build-essential desktop-file-utils appstream
+./scripts/build_deb.sh
+```
+
+Options:
+
+- `--version VERSION`, `--ref REF`: as above
+- `--release RELEASE`: package revision (default: `1`); the final version is `<version>-<release>.<dist-tag>`
+- `--python-bin PYTHON_BIN`: Python used for the bundled venv (default: `python3`; must be 3.10–3.14)
+- `--dist-tag TAG`: dist suffix (default: from `/etc/os-release`, e.g. `ubuntu24.04`)
+
+Output goes to `out/deb/`. Scratch files are under `work/deb/`.
+
+### Building for another release in a container
+
+```bash
+podman run --rm -v "$PWD":/src -w /src fedora:45 bash -c '
+  dnf -y install rpm-build git sed tar gzip jq curl which gcc python3.14 python3.14-devel desktop-file-utils libappstream-glib &&
+  git config --global --add safe.directory /src &&
+  ./scripts/build_rpm.sh'
+
+podman run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/src -w /src ubuntu:24.04 bash -c '
+  apt-get update && apt-get install -y ca-certificates git curl jq sed tar python3 python3-venv python3-dev build-essential desktop-file-utils appstream &&
+  git config --global --add safe.directory /src &&
+  ./scripts/build_deb.sh'
+```
+
+## Repository layout
+
+- `scripts/build_rpm.sh`, `scripts/build_deb.sh`: build the RPMs / DEB
+- `scripts/fetch_upstream_source.sh`: creates the upstream source tarball
+- `scripts/generate_metainfo.sh`: renders AppStream metainfo with upstream release notes
+- `packaging/setiastrosuitepro.spec.in`: RPM spec template
+- `packaging/setiastrosuitepro-launcher.sh`, `packaging/com.setiastro.SetiAstroSuitePro.desktop`, `packaging/com.setiastro.SetiAstroSuitePro.metainfo.xml.in`: files installed by both package formats
 
 ## GitHub Actions CI/CD
 
-This repository also includes a GitHub Actions workflow:
+Workflow: `.github/workflows/build-packages.yml`
 
-- `.github/workflows/build-flatpak.yml`
+- Triggers on push, merged pull request, tag, manual dispatch, and schedule. Documentation-only (`.md`) and license changes do not trigger builds.
+- Scheduled runs compare upstream `updates.json` with published GitHub Releases (`pkg-v<version>` tags) and skip if that version was already built.
+- RPMs are built in `fedora:44` and `fedora:45` containers and DEBs in `ubuntu:24.04` and `ubuntu:26.04` containers (matrix).
+- Each package (and the SRPM, which contains the upstream source) is scanned with ClamAV; a detection fails the build.
+- RPMs are signed with the repository GPG key when the `RPM_GPG_KEY`, `RPM_GPG_PASSPHRASE`, and `RPM_GPG_KEY_ID` secrets are set (the older `FLATPAK_GPG_*` secret names are also accepted). Otherwise unsigned RPMs are published with a warning. DEBs are not signed.
+- Non-tag runs publish or update the release `pkg-v<version>`; tag-triggered runs publish to that tag's release. Assets: the RPMs, the DEBs, `SHA256SUMS`, and `public.gpg`.
 
-It mirrors the GitLab build flow:
-
-- Triggers on push, pull request, tag, manual dispatch, and schedule.
-- Scheduled runs compare upstream `updates.json` version with published GitHub
-  Releases (`flatpak-v<version>` tags) and skip if already built.
-- Builds use the same `scripts/build_flatpak.sh` wrapper.
-- Non-PR runs publish the resulting `.flatpak` bundle to GitHub Release assets.
-
-Security scanning in CI (best-practice two-stage gate):
-
-- Source code scan during build using ClamAV (fail pipeline on detection).
-- Final `.flatpak` bundle scan before publishing/release upload.
-- Scan reports are stored as CI artifacts (`out/security/*.txt`).
-- ClamAV updates are managed by stopping the background `clamav-freshclam` service
-  before manual signature updates, avoiding log file lock conflicts on shared runners.
-
-Release behavior in GitHub:
-
-- Tag-triggered runs publish to that tag's release.
-- Non-tag branch/push runs publish/update a release named `flatpak-v<version>`,
-  where `<version>` is extracted from the built bundle filename.
-- GitHub Release assets contain the `.flatpak` bundle and security scan reports.
-
-### Triggering a release build
-
-Push a tag to trigger a tagged release:
+Trigger a tagged release build:
 
 ```bash
-git tag v1.15.2.post2
-git push origin v1.15.2.post2
+git tag v2.2.2
+git push origin v2.2.2
 ```
 
-Both GitLab and GitHub pipelines will publish the Flatpak bundle to their
-respective release assets. The release is tagged and versioned based on the
-upstream version detected or explicitly provided via `--version` in the build script.
+### Workflow settings
 
-### Optional CI variables
-
-- `UPSTREAM_REF`: upstream git ref to build (default: `main`). In scheduled builds,
-  this is automatically set to `main` after version checks; in manual/tag builds, it
-  can be overridden to build from a specific ref or tag.
-- `PACKAGE_RELEASE`: Flatpak bundle release component (default: build date in `YYYYMMDD` format, UTC). Included in the bundle filename for differentiation. Can be overridden manually for reruns or local builds.
-- `FLATPAK_BRANCH`: Flatpak branch name (default: `stable`). Used by `flatpak-builder`
-  to determine the final bundle branch.
+- `UPSTREAM_REF` (workflow env, default `main`): upstream git ref to build. Overridable with the `upstream_ref` input on manual runs.
+- `package_release` (manual input): package release component (default: build date `YYYYMMDD`, UTC).
+- `PYTHON_VERSION` (workflow env, default `3.14`): Python version used for the bundled venv in the RPMs. DEBs use the distribution's default Python.
 
 ## Acknowledgments & Attribution
 
 This wrapper and build infrastructure includes or depends on the following projects:
 
-- **[Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro)** — The original application, licensed under GNU General Public License v3.0. This project builds and packages the upstream source into a Flatpak.
+- **[Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro)**: the original application, licensed under GNU General Public License v3.0. This project builds and packages the upstream source into RPM and DEB packages.
 
-- **[Flatpak](https://flatpak.org/)** — Application sandboxing and distribution framework (LGPL-2.1+). Core technology enabling self-contained deployment.
+- **[ClamAV](https://www.clamav.net/)**: open-source antivirus engine (GPL-2.0) used in CI/CD security scanning.
 
-- **[Freedesktop](https://www.freedesktop.org/)** and **[Flathub](https://flathub.org/)** — Runtime and SDK distributions; base platform libraries.
+- **Python and bundled packages**: the 100+ Python packages installed into the packages' virtual environment retain their original licenses (MIT, BSD, Apache-2.0, GPL, and others). See `requirements.txt` in the upstream repository for the dependency list and license information.
 
-- **[ClamAV](https://www.clamav.net/)** — Open-source antivirus engine (GPL-2.0) used in CI/CD security scanning stages.
-
-- **Python and bundled packages** — The 100+ Python packages listed in "Flatpak Contents & Dependencies" retain their original licenses (MIT, BSD, Apache-2.0, GPL, and others). See `requirements.txt` in the upstream repository for the complete dependency tree and license information.
-
-- **Build tooling** — `flatpak-builder`, `jq`, `curl`, `sed`, and standard GNU/Linux utilities.
+- **Build tooling**: `rpmbuild`, `dpkg-deb`, `jq`, `curl`, `sed`, and standard GNU/Linux utilities.
 
 ## License
 
 This repository is licensed under the GNU General Public License v3.0.
 See the [LICENSE](LICENSE) file.
-

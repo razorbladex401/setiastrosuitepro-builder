@@ -1,0 +1,348 @@
+name: Build Packages
+
+on:
+  push:
+    branches:
+      - "main"
+    tags:
+      - "*"
+    paths-ignore:
+      - "README.md"
+      - "*.md"
+      - "**/*.md"
+      - "LICENSE"
+      - "LICENSE.*"
+  pull_request:
+    branches:
+      - "main"
+    types:
+      - closed
+    paths-ignore:
+      - "README.md"
+      - "*.md"
+      - "**/*.md"
+      - "LICENSE"
+      - "LICENSE.*"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream ref to build (default: main)"
+        required: false
+        default: "main"
+      package_release:
+        description: "RPM release suffix (default: build date YYYYMMDD)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "25 */12 * * *"
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REF: main
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  prepare:
+    name: Compute build metadata
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    outputs:
+      build_status: ${{ steps.meta.outputs.build_status }}
+      build_ref: ${{ steps.meta.outputs.build_ref }}
+      build_version: ${{ steps.meta.outputs.build_version }}
+      release_number: ${{ steps.meta.outputs.release_number }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+
+    steps:
+      - name: Compute build metadata and schedule gate
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_REF: ${{ inputs.upstream_ref || '' }}
+          INPUT_RELEASE: ${{ inputs.package_release || '' }}
+        run: |
+          set -euo pipefail
+
+          BUILD_REF="${UPSTREAM_REF}"
+          BUILD_STATUS="started"
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && -n "${INPUT_REF}" ]]; then
+            BUILD_REF="${INPUT_REF}"
+          fi
+
+          UPSTREAM_RAW="https://raw.githubusercontent.com/setiastro/setiastrosuitepro"
+          if [[ "${EVENT_NAME}" == "schedule" ]]; then
+            BUILD_VERSION="$(curl --fail --silent --show-error "${UPSTREAM_RAW}/main/updates.json" | jq -r '.version // empty')"
+          else
+            BUILD_VERSION="$(curl --fail --silent --show-error "${UPSTREAM_RAW}/${BUILD_REF}/pyproject.toml" | grep -E '^version\s*=\s*"' | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          if [[ -z "${BUILD_VERSION}" ]]; then
+            echo "Could not determine upstream version for ${BUILD_REF}" >&2
+            exit 1
+          fi
+
+          if [[ "${REF_TYPE}" == "tag" && "${EVENT_NAME}" == "push" ]]; then
+            RELEASE_TAG="${REF_NAME}"
+          else
+            RELEASE_TAG="pkg-v${BUILD_VERSION}"
+          fi
+
+          if [[ "${EVENT_NAME}" == "schedule" ]]; then
+            if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+              echo "Version ${BUILD_VERSION} already published as ${RELEASE_TAG}. Skipping build."
+              BUILD_STATUS="skipped"
+            else
+              BUILD_REF="main"
+              echo "New upstream version detected: ${BUILD_VERSION}; building from ${BUILD_REF}."
+            fi
+          fi
+
+          RELEASE_NUMBER="${INPUT_RELEASE:-$(date -u +%Y%m%d)}"
+
+          {
+            echo "build_status=${BUILD_STATUS}"
+            echo "build_ref=${BUILD_REF}"
+            echo "build_version=${BUILD_VERSION}"
+            echo "release_number=${RELEASE_NUMBER}"
+            echo "release_tag=${RELEASE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+  build_rpm:
+    name: Build RPM (Fedora ${{ matrix.fedora }})
+    runs-on: ubuntu-24.04
+    needs: prepare
+    if: needs.prepare.outputs.build_status != 'skipped'
+    container:
+      image: fedora:${{ matrix.fedora }}
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["44", "45"]
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          dnf -y install rpm-build git sed tar gzip jq curl which gcc \
+            python${PYTHON_VERSION} python${PYTHON_VERSION}-devel \
+            desktop-file-utils libappstream-glib clamav clamav-update
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build RPM
+        env:
+          BUILD_REF: ${{ needs.prepare.outputs.build_ref }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
+          RELEASE_NUMBER: ${{ needs.prepare.outputs.release_number }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          chmod +x scripts/*.sh packaging/setiastrosuitepro-launcher.sh
+          ./scripts/build_rpm.sh \
+            --ref "${BUILD_REF}" \
+            --version "${BUILD_VERSION}" \
+            --release "${RELEASE_NUMBER}" \
+            --python-version "${PYTHON_VERSION}"
+
+      - name: Security scan (RPMs)
+        run: |
+          set -euo pipefail
+          mkdir -p out/security
+
+          CLAMAV_DB_DIR="$(mktemp -d)"
+          cat > /tmp/freshclam.conf <<EOF
+          DatabaseDirectory ${CLAMAV_DB_DIR}
+          DatabaseMirror database.clamav.net
+          Foreground yes
+          EOF
+          freshclam --config-file=/tmp/freshclam.conf || true
+
+          if ! find "${CLAMAV_DB_DIR}" -maxdepth 1 -type f \( -name '*.cvd' -o -name '*.cld' -o -name '*.cud' \) | grep -q .; then
+            echo "No ClamAV database files are available." >&2
+            exit 2
+          fi
+
+          # The SRPM contains the upstream source tarball, so this covers source and binaries.
+          clamscan --infected --database="${CLAMAV_DB_DIR}" out/rpm/*.rpm | tee out/security/clamscan-fc${{ matrix.fedora }}.txt
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: rpm-fc${{ matrix.fedora }}
+          path: out/rpm/*.x86_64.rpm
+          if-no-files-found: error
+
+  build_deb:
+    name: Build DEB (Ubuntu ${{ matrix.ubuntu }})
+    runs-on: ubuntu-24.04
+    needs: prepare
+    if: needs.prepare.outputs.build_status != 'skipped'
+    container:
+      image: ubuntu:${{ matrix.ubuntu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    env:
+      DEBIAN_FRONTEND: noninteractive
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y ca-certificates git curl jq sed tar python3 python3-venv python3-dev \
+            build-essential desktop-file-utils appstream clamav clamav-freshclam
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build DEB
+        env:
+          BUILD_REF: ${{ needs.prepare.outputs.build_ref }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
+          RELEASE_NUMBER: ${{ needs.prepare.outputs.release_number }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          chmod +x scripts/*.sh packaging/setiastrosuitepro-launcher.sh
+          ./scripts/build_deb.sh \
+            --ref "${BUILD_REF}" \
+            --version "${BUILD_VERSION}" \
+            --release "${RELEASE_NUMBER}"
+
+      - name: Security scan (DEB)
+        run: |
+          set -euo pipefail
+          mkdir -p out/security
+
+          CLAMAV_DB_DIR="$(mktemp -d)"
+          cat > /tmp/freshclam.conf <<EOF
+          DatabaseDirectory ${CLAMAV_DB_DIR}
+          DatabaseMirror database.clamav.net
+          Foreground yes
+          EOF
+          freshclam --config-file=/tmp/freshclam.conf || true
+
+          if ! find "${CLAMAV_DB_DIR}" -maxdepth 1 -type f \( -name '*.cvd' -o -name '*.cld' -o -name '*.cud' \) | grep -q .; then
+            echo "No ClamAV database files are available." >&2
+            exit 2
+          fi
+
+          clamscan --infected --database="${CLAMAV_DB_DIR}" out/deb/*.deb | tee out/security/clamscan-ubuntu${{ matrix.ubuntu }}.txt
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: deb-ubuntu${{ matrix.ubuntu }}
+          path: out/deb/*.deb
+          if-no-files-found: error
+
+  publish_release:
+    name: Publish to GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [prepare, build_rpm, build_deb]
+    if: needs.prepare.outputs.build_status != 'skipped'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download built RPMs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rpm-fc*
+          merge-multiple: true
+          path: out/rpm
+
+      - name: Download built DEBs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: deb-ubuntu*
+          merge-multiple: true
+          path: out/deb
+
+      - name: Sign RPMs
+        env:
+          GPG_KEY_SECRET: ${{ secrets.RPM_GPG_KEY || secrets.FLATPAK_GPG_KEY }}
+          GPG_KEY_PASSPHRASE: ${{ secrets.RPM_GPG_PASSPHRASE || secrets.FLATPAK_GPG_PASSPHRASE }}
+          GPG_KEY_ID: ${{ secrets.RPM_GPG_KEY_ID || secrets.FLATPAK_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${GPG_KEY_SECRET:-}" ]]; then
+            echo "::warning::No GPG key configured; publishing unsigned RPMs."
+            exit 0
+          fi
+
+          sudo apt-get update
+          sudo apt-get install -y rpm gnupg
+
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          chmod 700 "${GNUPGHOME}"
+          echo "allow-loopback-pinentry" > "${GNUPGHOME}/gpg-agent.conf"
+          echo "${GPG_KEY_SECRET}" | gpg --batch --no-tty --import
+
+          KEY_ID="${GPG_KEY_ID:-$(gpg --list-keys --with-colons | awk -F: '/^pub/ {print $5; exit}')}"
+          if [[ -z "${KEY_ID}" ]]; then
+            echo "Could not determine GPG key ID" >&2
+            exit 1
+          fi
+
+          # Let gpg read the passphrase non-interactively so rpmsign's default sign command works.
+          PASS_FILE="$(mktemp)"
+          printf '%s' "${GPG_KEY_PASSPHRASE:-}" > "${PASS_FILE}"
+          {
+            echo "batch"
+            echo "pinentry-mode loopback"
+            echo "passphrase-file ${PASS_FILE}"
+          } > "${GNUPGHOME}/gpg.conf"
+
+          rpmsign --addsign --define "_gpg_name ${KEY_ID}" out/rpm/*.rpm
+          rm -f "${PASS_FILE}"
+
+          # Verify against the exported public key and compare with the published one.
+          gpg --export --armor "${KEY_ID}" > /tmp/signing-key.asc
+          RPMDB="$(mktemp -d)"
+          rpm --dbpath "${RPMDB}" --import /tmp/signing-key.asc
+          rpm --dbpath "${RPMDB}" --checksig out/rpm/*.rpm
+
+          if ! diff -q <(gpg --show-keys --with-colons /tmp/signing-key.asc | awk -F: '/^fpr/ {print $10; exit}') \
+                       <(gpg --show-keys --with-colons public.gpg | awk -F: '/^fpr/ {print $10; exit}') >/dev/null; then
+            echo "::warning::Signing key fingerprint differs from public.gpg in the repository."
+          fi
+
+      - name: Create or update release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          PKG_VERSION: ${{ needs.prepare.outputs.build_version }}
+          RELEASE_NUMBER: ${{ needs.prepare.outputs.release_number }}
+        run: |
+          set -euo pipefail
+
+          (cd out && sha256sum rpm/*.rpm deb/*.deb | sed 's|  [a-z]*/|  |' > SHA256SUMS)
+
+          RELEASE_NAME="Seti Astro Suite Pro ${PKG_VERSION}-${RELEASE_NUMBER}"
+          RELEASE_NOTES="Automated build ${PKG_VERSION}-${RELEASE_NUMBER}: RPMs for Fedora 44 and 45 and DEBs for Ubuntu 24.04 and 26.04 (x86_64). See the README for install instructions."
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release edit "${RELEASE_TAG}" --title "${RELEASE_NAME}" --notes "${RELEASE_NOTES}"
+          else
+            gh release create "${RELEASE_TAG}" --title "${RELEASE_NAME}" --notes "${RELEASE_NOTES}"
+          fi
+
+          # Remove assets from earlier builds of the same version so stale release numbers don't pile up.
+          gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name' \
+            | grep -E '\.(rpm|deb)$|^SHA256SUMS$' \
+            | xargs -r -n1 gh release delete-asset "${RELEASE_TAG}" --yes || true
+
+          gh release upload "${RELEASE_TAG}" out/rpm/*.rpm out/deb/*.deb out/SHA256SUMS public.gpg --clobber
