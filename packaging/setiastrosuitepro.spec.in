@@ -82,7 +82,9 @@ sed -i 's|py_cmd + \["-m", "venv", str(p\["venv"\])\]|py_cmd + ["-m", "venv", "-
 rm -rf %{buildroot}
 
 VENV=%{buildroot}/opt/%{name}/venv
-python%{pyver} -m venv --copies "$VENV"
+# Absolute /usr/bin path: a PATH lookup can yield /usr/sbin, which would end up
+# as `home` in pyvenv.cfg.
+/usr/bin/python%{pyver} -m venv --copies "$VENV"
 "$VENV/bin/pip" install --upgrade pip setuptools wheel
 "$VENV/bin/pip" install .
 
@@ -109,6 +111,13 @@ install -d %{buildroot}%{_datadir}/icons/hicolor/512x512/apps
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
 appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{appid}.metainfo.xml
+
+# Child venvs (upstream's acceleration runtime) must use the same Python minor
+# version as this venv, not whatever the system default `python3` is.
+CHILD="$(mktemp -d)"
+%{buildroot}/opt/%{name}/venv/bin/python%{pyver} -m venv --copies --without-pip "$CHILD/v"
+test "$("$CHILD/v/bin/python3" -c 'import sys; print(sys.version_info.minor)')" = "$(echo %{pyver} | cut -d. -f2)"
+rm -rf "$CHILD"
 
 %files
 %license LICENSE license.txt

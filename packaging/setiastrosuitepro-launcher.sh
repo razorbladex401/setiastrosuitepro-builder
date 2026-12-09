@@ -3,7 +3,19 @@ set -euo pipefail
 
 APP_ROOT="/opt/setiastrosuitepro"
 VENV_BIN="${APP_ROOT}/venv/bin"
-VENV_PYTHON="${VENV_BIN}/python3"
+
+# Run the versioned interpreter (e.g. python3.14), not plain `python3`: Python
+# derives the base interpreter used to create child venvs (upstream's
+# acceleration runtime) from the name it was started as, and a bare `python3`
+# resolves to the system default, which may be a different minor version.
+VENV_PYTHON=""
+for candidate in "${VENV_BIN}"/python3.[0-9]*; do
+  if [[ -x "${candidate}" ]]; then
+    VENV_PYTHON="${candidate}"
+    break
+  fi
+done
+VENV_PYTHON="${VENV_PYTHON:-${VENV_BIN}/python3}"
 
 if [[ ! -x "${VENV_PYTHON}" ]]; then
   echo "Python runtime not found in ${VENV_BIN}" >&2

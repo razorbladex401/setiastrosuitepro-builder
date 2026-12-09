@@ -107,7 +107,10 @@ INSTALL_ROOT="/opt/${NAME}"
 VENV="${PKG_ROOT}${INSTALL_ROOT}/venv"
 mkdir -p "${PKG_ROOT}${INSTALL_ROOT}"
 
-"$PYTHON_BIN" -m venv --copies "$VENV"
+# Resolve to the real interpreter so pyvenv.cfg `home` is a stable directory
+# such as /usr/bin rather than whatever PATH entry (e.g. /usr/sbin) matched.
+PYTHON_REAL="$(readlink -f "$(command -v "$PYTHON_BIN")")"
+"$PYTHON_REAL" -m venv --copies "$VENV"
 "${VENV}/bin/pip" install --upgrade pip setuptools wheel
 (cd "$SRC_DIR" && "${VENV}/bin/pip" install .)
 
@@ -126,6 +129,17 @@ fi
 
 if grep -rIl -F "$PKG_ROOT" "${VENV}/bin" "${VENV}/pyvenv.cfg" | grep -q .; then
   echo "Staging path leaked into the venv" >&2
+  exit 1
+fi
+
+# Child venvs (upstream's acceleration runtime) must use the same Python minor
+# version as this venv, not whatever the system default `python3` is.
+CHILD_DIR="$(mktemp -d)"
+"${VENV}/bin/python${PY_MM}" -m venv --copies --without-pip "${CHILD_DIR}/v"
+CHILD_MM="$("${CHILD_DIR}/v/bin/python3" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+rm -rf "$CHILD_DIR"
+if [[ "$CHILD_MM" != "$PY_MM" ]]; then
+  echo "Child venv uses Python ${CHILD_MM}, expected ${PY_MM}" >&2
   exit 1
 fi
 
