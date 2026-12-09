@@ -39,6 +39,11 @@ on:
 permissions:
   contents: write
 
+# Serialize runs so overlapping push/schedule builds can't race on the same release.
+concurrency:
+  group: build-packages
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: bash
