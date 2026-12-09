@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seti Astro Suite Pro packages</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+    code, pre { background: #f2f2f2; border-radius: 4px; }
+    pre { padding: 0.75rem; overflow-x: auto; }
+    code { padding: 0.1rem 0.3rem; }
+  </style>
+</head>
+<body>
+  <h1>Seti Astro Suite Pro packages</h1>
+  <p>Unofficial packages for <a href="https://github.com/setiastro/setiastrosuitepro">Seti Astro Suite Pro</a>.</p>
+  <p>This site used to host a Flatpak repository. <strong>The repository is retired</strong> and no longer updated.
+     Packages are now downloaded from the
+     <a href="https://github.com/razorbladex401/setiastrosuitepro-builder/releases">GitHub Releases page</a>:
+     RPMs (Fedora 44/45), DEBs (Ubuntu 24.04/26.04), and a Flatpak bundle.</p>
+  <h2>Why was the repository retired?</h2>
+  <p>GitHub Pages is not designed to serve a Flatpak (OSTree) repository. Installing or updating from it means
+     downloading tens of thousands of small files, and GitHub Pages rate-limits that traffic, so installs and updates
+     failed with <code>HTTP 429</code> errors (for example <code>Unable to load summary from remote razorbladex401:
+     Server returned status 429</code>). The repository was also close to the Pages size limit. Release files on GitHub
+     Releases are not affected by these limits, so the Flatpak is now offered as a single downloadable bundle instead.</p>
+  <p>If you installed the Flatpak from the old repository, switch to a release bundle:</p>
+  <pre>flatpak remote-delete razorbladex401
+flatpak install --bundle setiastrosuitepro-&lt;version&gt;.flatpak</pre>
+  <p>See the <a href="https://github.com/razorbladex401/setiastrosuitepro-builder#install">README</a> for full instructions.</p>
+</body>
+</html>

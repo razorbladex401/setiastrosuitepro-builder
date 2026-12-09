@@ -1,8 +1,8 @@
 # setiastrosuitepro-builder
 
-Unofficial repository to build RPM and DEB packages for [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro). I liked the tool and wanted to make it easy to install on Fedora and Ubuntu.
+Unofficial repository to build RPM, DEB, and Flatpak packages for [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro). I liked the tool and wanted to make it easy to install on Fedora and Ubuntu (and anywhere else Flatpak runs).
 
-> **The Flatpak is retired.** This project used to publish a Flatpak; it now ships RPMs (Fedora) and DEBs (Ubuntu). See [Migrating from the Flatpak](#migrating-from-the-flatpak).
+> **The hosted Flatpak repository is retired.** The Flatpak is now a downloadable bundle attached to each release, like the RPMs and DEBs; there is no `flatpak remote` and no automatic updates. See [Migrating from the old Flatpak repository](#migrating-from-the-old-flatpak-repository).
 
 ## Supported platforms
 
@@ -13,16 +13,17 @@ Unofficial repository to build RPM and DEB packages for [Seti Astro Suite Pro](h
 | Ubuntu 26.04 (x86_64) | Supported (DEB) |
 | Ubuntu 24.04 (x86_64) | Supported (DEB) |
 | Other Debian-based distros | Not built; the DEB for the matching Ubuntu release may work |
+| Any distribution with Flatpak (x86_64) | Supported (Flatpak bundle; best effort, optional part of each release) |
 
 ## What this does
 
 - Clones upstream source at a selected ref
-- Builds an RPM (Fedora) or DEB (Ubuntu) that installs the app and all of its Python dependencies (installed with `pip`) into a private virtual environment at `/opt/setiastrosuitepro/venv`
+- Builds an RPM (Fedora), DEB (Ubuntu), or Flatpak bundle that installs the app and all of its Python dependencies (installed with `pip`) into a private virtual environment at `/opt/setiastrosuitepro/venv` (RPM/DEB) or `/app/venv` (Flatpak)
 - Installs a launcher command: `setiastrosuitepro`
 - Installs a desktop entry, icon, and AppStream metainfo (with upstream release notes)
 - Patches the upstream acceleration runtime so its user-scoped venv is created with `--copies` instead of symlinking back to the system Python
 
-The package depends on the system Python and on the Qt runtime libraries the PyQt6 wheels expect. The Fedora RPMs use `python3.14` rather than the system default `python3`, because Fedora 45 defaults to Python 3.15, which upstream does not support yet (upstream supports 3.10–3.14). The Ubuntu DEBs use each release's default Python: 3.12 on 24.04 and 3.14 on 26.04.
+The RPM and DEB depend on the system Python and on the Qt runtime libraries the PyQt6 wheels expect. The Fedora RPMs use `python3.14` rather than the system default `python3`, because Fedora 45 defaults to Python 3.15, which upstream does not support yet (upstream supports 3.10–3.14). The Ubuntu DEBs use each release's default Python: 3.12 on 24.04 and 3.14 on 26.04. The Flatpak uses the Python of the Freedesktop 26.08 runtime (3.14).
 
 ## Install
 
@@ -49,6 +50,20 @@ Releases only: there is no dnf or apt repository, so there are no automatic upda
 
 The packages are about 750 MB and install to about 2 GB, because they bundle all Python dependencies (including `onnxruntime-gpu`).
 
+### Flatpak (any distribution)
+
+Download the `.flatpak` bundle from the latest release and install it. The bundle points at Flathub, so the Freedesktop 26.08 runtime is fetched automatically (Flathub must be configured, see [flathub.org/setup](https://flathub.org/setup)):
+
+```bash
+URL="$(curl -fsSL https://api.github.com/repos/razorbladex401/setiastrosuitepro-builder/releases \
+  | jq -r '[.[] | select(.tag_name | startswith("pkg-v")) | select(any(.assets[]; .name | endswith(".flatpak")))][0].assets[].browser_download_url | select(endswith(".flatpak"))')"
+curl -fL -o /tmp/setiastrosuitepro.flatpak "$URL"
+flatpak install --bundle /tmp/setiastrosuitepro.flatpak
+flatpak run com.setiastro.SetiAstroSuitePro
+```
+
+The Flatpak build is optional: if it fails in CI, the release is still published without it, so the newest release may not have a bundle (the command above picks the newest release that does). To update, install the newer bundle the same way. The sandbox has home-directory access, and settings live under `~/.var/app/com.setiastro.SetiAstroSuitePro`.
+
 ### Verifying downloads
 
 Each release has a `SHA256SUMS` file (`sha256sum -c --ignore-missing SHA256SUMS`). RPMs are also GPG-signed; to verify them:
@@ -58,17 +73,19 @@ sudo rpm --import https://raw.githubusercontent.com/razorbladex401/setiastrosuit
 rpm --checksig setiastrosuitepro-*.rpm
 ```
 
-DEBs are not signed; verify them with `SHA256SUMS`.
+DEBs and Flatpak bundles are not signed; verify them with `SHA256SUMS`.
 
-### Migrating from the Flatpak
+### Migrating from the old Flatpak repository
+
+The `razorbladex401` Flatpak remote (GitHub Pages) is frozen and no longer updated; the Pages site now only shows a notice. It was retired because GitHub Pages rate-limits the tens of thousands of small file requests an OSTree repository needs, so installs and updates failed with `HTTP 429` errors. To switch to the downloadable bundle (or to the RPM/DEB):
 
 ```bash
-flatpak uninstall com.setiastro.SetiAstroSuitePro
+flatpak uninstall com.setiastro.SetiAstroSuitePro   # add --delete-data to also remove settings
 flatpak remote-delete razorbladex401
 flatpak uninstall --unused
 ```
 
-The existing Flatpak repository on GitHub Pages and the `flatpak-v*` releases are frozen and will not be updated. User settings from the Flatpak live in `~/.var/app/com.setiastro.SetiAstroSuitePro` and are not migrated automatically.
+then install a release bundle as shown above. Existing `flatpak-v*` releases are kept as history. Settings stay in `~/.var/app/com.setiastro.SetiAstroSuitePro` unless you delete them. They are not migrated to the RPM/DEB.
 
 ## Building locally
 
@@ -108,6 +125,17 @@ Options:
 
 Output goes to `out/deb/`. Scratch files are under `work/deb/`.
 
+### Flatpak
+
+```bash
+sudo dnf install flatpak flatpak-builder git sed tar jq curl   # or the apt equivalents
+./scripts/build_flatpak.sh
+```
+
+Options: `--version`, `--ref`, `--release` (bundle filename suffix, default `1`), and `--branch` (Flatpak branch, default `stable`). The Freedesktop 26.08 SDK and runtime are downloaded from Flathub on first use. Output: `out/flatpak/setiastrosuitepro-<version>-<release>.flatpak`, built with `--runtime-repo` pointing at Flathub. Scratch files are under `work/flatpak/` and `.flatpak-builder/`.
+
+The manifest (`packaging/com.setiastro.SetiAstroSuitePro.yaml.in`) builds krb5 from the release tarball, creates the app venv in `/app/venv`, patches the upstream acceleration runtime so its venv uses `--copies`, and syncs `APP_VERSION` with the upstream version. The launcher keeps models and caches in the sandbox's persistent data/cache directories.
+
 ### Building for another release in a container
 
 ```bash
@@ -124,12 +152,14 @@ podman run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/src -w /src ubuntu:
 
 ## Repository layout
 
-- `scripts/build_rpm.sh`, `scripts/build_deb.sh`: build the RPMs / DEB
+- `scripts/build_rpm.sh`, `scripts/build_deb.sh`, `scripts/build_flatpak.sh`: build the RPMs / DEB / Flatpak bundle
 - `scripts/fetch_upstream_source.sh`: creates the upstream source tarball
 - `scripts/generate_metainfo.sh`: renders AppStream metainfo with upstream release notes
 - `scripts/generate_release_notes.sh`: renders the GitHub release notes (wrapper and upstream changelogs)
 - `packaging/setiastrosuitepro.spec.in`: RPM spec template
-- `packaging/setiastrosuitepro-launcher.sh`, `packaging/com.setiastro.SetiAstroSuitePro.desktop`, `packaging/com.setiastro.SetiAstroSuitePro.metainfo.xml.in`: files installed by both package formats
+- `packaging/com.setiastro.SetiAstroSuitePro.yaml.in`, `packaging/setiastrosuitepro-flatpak-launcher.sh`: Flatpak manifest template and sandbox launcher
+- `packaging/pages-index.html`: notice published on GitHub Pages (replaces the retired Flatpak repository)
+- `packaging/setiastrosuitepro-launcher.sh`, `packaging/com.setiastro.SetiAstroSuitePro.desktop`, `packaging/com.setiastro.SetiAstroSuitePro.metainfo.xml.in`: files shared by the packages
 
 ## GitHub Actions CI/CD
 
@@ -137,10 +167,12 @@ Workflow: `.github/workflows/build-packages.yml`
 
 - Triggers on push, merged pull request, tag, manual dispatch, and schedule. Documentation-only (`.md`) and license changes do not trigger builds.
 - Scheduled runs compare upstream `updates.json` with published GitHub Releases (`pkg-v<version>` tags) and skip if that version was already built.
-- RPMs are built in `fedora:44` and `fedora:45` containers and DEBs in `ubuntu:24.04` and `ubuntu:26.04` containers (matrix).
+- RPMs are built in `fedora:44` and `fedora:45` containers and DEBs in `ubuntu:24.04` and `ubuntu:26.04` containers (matrix). The Flatpak bundle is built on a runner with `flatpak-builder`.
 - Each package (and the SRPM, which contains the upstream source) is scanned with ClamAV; a detection fails the build.
 - RPMs are signed with the repository GPG key when the `RPM_GPG_KEY`, `RPM_GPG_PASSPHRASE`, and `RPM_GPG_KEY_ID` secrets are set (the older `FLATPAK_GPG_*` secret names are also accepted). Otherwise unsigned RPMs are published with a warning. DEBs are not signed.
-- Non-tag runs publish or update the release `pkg-v<version>`; tag-triggered runs publish to that tag's release. Assets: the RPMs, the DEBs, `SHA256SUMS`, and `public.gpg`.
+- Non-tag runs publish or update the release `pkg-v<version>`; tag-triggered runs publish to that tag's release. Assets: the RPMs, the DEBs, the Flatpak bundle, `SHA256SUMS`, and `public.gpg`.
+- The Flatpak build is optional: if it fails, the RPM/DEB release is still published (an existing bundle on that release is kept).
+- After publishing, a small job deploys `packaging/pages-index.html` to GitHub Pages. Nothing else is hosted there.
 - Release notes contain two changelogs, generated by `scripts/generate_release_notes.sh`: **Wrapper changes** (commit subjects touching `packaging/`, `scripts/`, or `.github/workflows/` since the previous `pkg-v*` release; use clear commit subjects) and **Upstream changes** (the Seti Astro Suite Pro release notes for every upstream version newer than the previous package, newest expanded, up to 5, each truncated to 15,000 characters). The notes are regenerated on every publish, so wrapper changes accumulate until the next upstream version is released.
 
 Trigger a tagged release build:
@@ -162,11 +194,13 @@ This wrapper and build infrastructure includes or depends on the following proje
 
 - **[Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro)**: the original application, licensed under GNU General Public License v3.0. This project builds and packages the upstream source into RPM and DEB packages.
 
+- **[Flatpak](https://flatpak.org/)**, **[Freedesktop](https://www.freedesktop.org/)** and **[Flathub](https://flathub.org/)**: sandboxing framework (LGPL-2.1+) and the runtime/SDK used for the Flatpak bundle.
+
 - **[ClamAV](https://www.clamav.net/)**: open-source antivirus engine (GPL-2.0) used in CI/CD security scanning.
 
 - **Python and bundled packages**: the 100+ Python packages installed into the packages' virtual environment retain their original licenses (MIT, BSD, Apache-2.0, GPL, and others). See `requirements.txt` in the upstream repository for the dependency list and license information.
 
-- **Build tooling**: `rpmbuild`, `dpkg-deb`, `jq`, `curl`, `sed`, and standard GNU/Linux utilities.
+- **Build tooling**: `rpmbuild`, `dpkg-deb`, `flatpak-builder`, `jq`, `curl`, `sed`, and standard GNU/Linux utilities.
 
 ## License
 

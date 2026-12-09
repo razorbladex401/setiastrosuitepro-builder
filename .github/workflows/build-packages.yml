@@ -255,11 +255,70 @@ jobs:
           path: out/deb/*.deb
           if-no-files-found: error
 
+  build_flatpak:
+    name: Build Flatpak
+    runs-on: ubuntu-24.04
+    needs: prepare
+    if: needs.prepare.outputs.build_status != 'skipped'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder curl git sed grep jq tar clamav clamav-freshclam
+
+      - name: Build Flatpak bundle
+        env:
+          BUILD_REF: ${{ needs.prepare.outputs.build_ref }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
+          RELEASE_NUMBER: ${{ needs.prepare.outputs.release_number }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/*.sh packaging/setiastrosuitepro-flatpak-launcher.sh
+          ./scripts/build_flatpak.sh \
+            --ref "${BUILD_REF}" \
+            --version "${BUILD_VERSION}" \
+            --release "${RELEASE_NUMBER}"
+
+      - name: Security scan (Flatpak bundle)
+        run: |
+          set -euo pipefail
+          mkdir -p out/security
+
+          # Stop the background service so it doesn't hold the log file lock,
+          # then update signatures into the system DB directory as root.
+          sudo systemctl stop clamav-freshclam 2>/dev/null || true
+          sudo freshclam --stdout || true
+
+          CLAMAV_DB_DIR="/var/lib/clamav"
+          if ! find "${CLAMAV_DB_DIR}" -maxdepth 1 -type f \( -name '*.cvd' -o -name '*.cld' -o -name '*.cud' \) | grep -q .; then
+            echo "No ClamAV database files are available." >&2
+            exit 2
+          fi
+
+          clamscan --infected --database="${CLAMAV_DB_DIR}" out/flatpak/*.flatpak | tee out/security/clamscan-flatpak.txt
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-bundle
+          path: out/flatpak/*.flatpak
+          if-no-files-found: error
+
   publish_release:
     name: Publish to GitHub Release
     runs-on: ubuntu-24.04
-    needs: [prepare, build_rpm, build_deb]
-    if: needs.prepare.outputs.build_status != 'skipped'
+    # The Flatpak is optional: its failure must not block the RPM/DEB release.
+    needs: [prepare, build_rpm, build_deb, build_flatpak]
+    if: >-
+      !cancelled() &&
+      needs.prepare.outputs.build_status != 'skipped' &&
+      needs.build_rpm.result == 'success' &&
+      needs.build_deb.result == 'success'
 
     steps:
       - name: Checkout
@@ -280,6 +339,13 @@ jobs:
           pattern: deb-ubuntu*
           merge-multiple: true
           path: out/deb
+
+      - name: Download built Flatpak bundle
+        if: needs.build_flatpak.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: flatpak-bundle
+          path: out/flatpak
 
       - name: Sign RPMs
         env:
@@ -343,7 +409,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          (cd out && sha256sum rpm/*.rpm deb/*.deb | sed 's|  [a-z]*/|  |' > SHA256SUMS)
+          shopt -s nullglob
+          ASSETS=(out/rpm/*.rpm out/deb/*.deb out/flatpak/*.flatpak)
+          (cd out && sha256sum "${ASSETS[@]#out/}" | sed 's|  [a-z]*/|  |' > SHA256SUMS)
 
           RELEASE_NAME="Seti Astro Suite Pro ${PKG_VERSION}-${RELEASE_NUMBER}"
           ./scripts/generate_release_notes.sh --version "${PKG_VERSION}" --tag "${RELEASE_TAG}" --out out/RELEASE_NOTES.md
@@ -355,8 +423,44 @@ jobs:
           fi
 
           # Remove assets from earlier builds of the same version so stale release numbers don't pile up.
+          # An existing Flatpak is kept when this run produced none, so a failed Flatpak build doesn't drop it.
+          STALE='\.(rpm|deb)$|^SHA256SUMS$'
+          if compgen -G "out/flatpak/*.flatpak" >/dev/null; then
+            STALE='\.(rpm|deb|flatpak)$|^SHA256SUMS$'
+          fi
           gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name' \
-            | grep -E '\.(rpm|deb)$|^SHA256SUMS$' \
+            | grep -E "${STALE}" \
             | xargs -r -n1 gh release delete-asset "${RELEASE_TAG}" --yes || true
 
-          gh release upload "${RELEASE_TAG}" out/rpm/*.rpm out/deb/*.deb out/SHA256SUMS public.gpg --clobber
+          gh release upload "${RELEASE_TAG}" "${ASSETS[@]}" out/SHA256SUMS public.gpg --clobber
+
+  publish_pages:
+    name: Publish Pages notice
+    runs-on: ubuntu-24.04
+    needs: publish_release
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Prepare Pages site
+        run: |
+          set -euo pipefail
+          mkdir -p pages-site
+          cp packaging/pages-index.html pages-site/index.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./pages-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

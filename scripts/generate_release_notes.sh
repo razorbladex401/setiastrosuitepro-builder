@@ -78,7 +78,11 @@ trim_body() {
 UPSTREAM_JSON="$(gh api "repos/${UPSTREAM_REPO}/releases?per_page=30" 2>/dev/null || echo '[]')"
 
 {
-  echo "Packages: RPMs for Fedora 44 and 45, DEBs for Ubuntu 24.04 and 26.04 (x86_64). See the [README](https://github.com/${SELF_REPO:-razorbladex401/setiastrosuitepro-builder}#install) for install instructions and verify downloads with \`SHA256SUMS\`."
+  PACKAGES="RPMs for Fedora 44 and 45, DEBs for Ubuntu 24.04 and 26.04"
+  if compgen -G "out/flatpak/*.flatpak" >/dev/null; then
+    PACKAGES+=", and a Flatpak bundle"
+  fi
+  echo "Packages: ${PACKAGES} (x86_64). See the [README](https://github.com/${SELF_REPO:-razorbladex401/setiastrosuitepro-builder}#install) for install instructions and verify downloads with \`SHA256SUMS\`."
   echo
 
   echo "## Wrapper changes"
