@@ -39,6 +39,10 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash
+
 env:
   UPSTREAM_REF: main
   PYTHON_VERSION: "3.14"
@@ -158,6 +162,7 @@ jobs:
           CLAMAV_DB_DIR="$(mktemp -d)"
           cat > /tmp/freshclam.conf <<EOF
           DatabaseDirectory ${CLAMAV_DB_DIR}
+          DatabaseOwner root
           DatabaseMirror database.clamav.net
           Foreground yes
           EOF
@@ -225,6 +230,7 @@ jobs:
           CLAMAV_DB_DIR="$(mktemp -d)"
           cat > /tmp/freshclam.conf <<EOF
           DatabaseDirectory ${CLAMAV_DB_DIR}
+          DatabaseOwner root
           DatabaseMirror database.clamav.net
           Foreground yes
           EOF
