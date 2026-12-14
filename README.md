@@ -50,6 +50,17 @@ Releases only: there is no dnf or apt repository, so there are no automatic upda
 
 The packages are about 750 MB and install to about 2 GB, because they bundle all Python dependencies (including `onnxruntime-gpu`).
 
+### Fedora: local repository with daily updates
+
+`scripts/setiastrosuitepro-repo-sync.sh` keeps a local dnf repository in `/opt/setiastrosuitepro-repo` with the newest RPM for your Fedora release, so `sudo dnf upgrade` picks up new builds without re-running the install command:
+
+```bash
+sudo ./scripts/setiastrosuitepro-repo-sync.sh install
+sudo dnf install setiastrosuitepro
+```
+
+`install` installs the prerequisites (`createrepo_c`, `cronie`, `curl`, `jq`), copies the script to `/usr/local/sbin/setiastrosuitepro-repo-sync`, writes `/etc/yum.repos.d/setiastrosuitepro-local.repo`, adds a daily cron job (`/etc/cron.d/setiastrosuitepro-repo-sync`, output in `/var/log/setiastrosuitepro-repo-sync.log`), and runs a first sync. Each sync downloads the newest RPM only if it is not already present, verifies it against the release `SHA256SUMS` and the GPG signature, keeps the newest five versions (`KEEP_VERSIONS`) and deletes older RPMs, and refreshes the repository metadata. The repo file uses `gpgcheck=1` with the release's `public.gpg` (`install --no-gpg` disables that). The cron job only downloads; it does not upgrade the installed package. Remove everything with `sudo setiastrosuitepro-repo-sync uninstall [--purge]`.
+
 ### Flatpak (any distribution)
 
 Download the `.flatpak` bundle from the latest release and install it. The bundle points at Flathub, so the Freedesktop 26.08 runtime is fetched automatically (Flathub must be configured, see [flathub.org/setup](https://flathub.org/setup)):
@@ -158,6 +169,7 @@ podman run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD":/src -w /src ubuntu:
 - `scripts/generate_release_notes.sh`: renders the GitHub release notes (wrapper and upstream changelogs)
 - `packaging/setiastrosuitepro.spec.in`: RPM spec template
 - `packaging/com.setiastro.SetiAstroSuitePro.yaml.in`, `packaging/setiastrosuitepro-flatpak-launcher.sh`: Flatpak manifest template and sandbox launcher
+- `scripts/setiastrosuitepro-repo-sync.sh`: sets up and refreshes the optional local dnf repository (cron)
 - `packaging/pages-index.html`: notice published on GitHub Pages (replaces the retired Flatpak repository)
 - `packaging/setiastrosuitepro-launcher.sh`, `packaging/com.setiastro.SetiAstroSuitePro.desktop`, `packaging/com.setiastro.SetiAstroSuitePro.metainfo.xml.in`: files shared by the packages
 
