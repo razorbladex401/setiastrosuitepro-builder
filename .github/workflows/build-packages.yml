@@ -438,13 +438,15 @@ jobs:
     name: Publish Pages notice
     runs-on: ubuntu-24.04
     needs: publish_release
+    # Run even when the optional Flatpak build failed, as long as the release published.
+    if: ${{ !cancelled() && needs.publish_release.result == 'success' }}
     permissions:
       contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout
@@ -461,6 +463,21 @@ jobs:
         with:
           path: ./pages-site
 
+      # deploy-pages lists this run's artifacts right after the upload, and that listing
+      # can lag behind ("No artifacts named github-pages were found"). Wait, then retry once.
+      - name: Wait for the Pages artifact to be listed
+        run: sleep 20
+
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before retrying the deployment
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - name: Deploy to GitHub Pages (retry)
+        id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
